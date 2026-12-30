@@ -21,9 +21,7 @@
 
 `default_nettype none
 
-module proto_emu_top
-  import proto_emu_pkg::*;
-(
+module proto_emu_top (
     input  logic       clk,
     input  logic       rst_n,
     input  logic [7:0] ui_in,
@@ -32,6 +30,9 @@ module proto_emu_top
     output logic [7:0] uio_out,
     output logic [7:0] uio_oe
 );
+
+  localparam int NUM_PROTO_PINS = 19;
+`include "proto_emu_defs.svh"
 
   // ---------------------------------------------------------------------------
   // Host SPI Controller Signals

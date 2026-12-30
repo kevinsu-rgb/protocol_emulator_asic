@@ -3,9 +3,7 @@
 
 `default_nettype none
 
-module phy_fabric
-  import proto_emu_pkg::*;
-(
+module phy_fabric (
     input  logic        clk,
     input  logic        rst_n,
 
@@ -43,6 +41,8 @@ module phy_fabric
     output logic [3:0]   arb_lost_irq,
     output logic [3:0]   lane_busy
 );
+
+`include "proto_emu_defs.svh"
 
   // Track gang master select per lane (cfg0[15:14])
   logic [1:0] gang_sel [0:3];

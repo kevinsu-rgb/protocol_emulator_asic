@@ -16,9 +16,9 @@
 
 `default_nettype none
 
-module mitm_trigger
-  import proto_emu_pkg::*;
-(
+module mitm_trigger #(
+    parameter int NUM_PROTO_PINS = 19
+) (
     input  logic                      clk,
     input  logic                      rst_n,
 
@@ -41,6 +41,8 @@ module mitm_trigger
     output logic                      trig_latched_o,
     output logic [31:0]               status_o
 );
+
+`include "proto_emu_defs.svh"
 
   // Configuration registers
   logic [31:0] ctrl_reg;
@@ -65,8 +67,9 @@ module mitm_trigger
   wire [7:0]  skip_cfg     = len_delay_reg[31:24];
 
   // Live pin selection
-  wire in_bit  = (in_sel < NUM_PROTO_PINS[4:0]) ? proto_in[in_sel] : 1'b0;
-  wire clk_pin = (clk_sel < NUM_PROTO_PINS[4:0]) ? proto_in[clk_sel] : 1'b0;
+  localparam logic [4:0] NUM_PROTO_PINS_5B = 5'd19;
+  wire in_bit  = (in_sel < NUM_PROTO_PINS_5B) ? proto_in[in_sel] : 1'b0;
+  wire clk_pin = (clk_sel < NUM_PROTO_PINS_5B) ? proto_in[clk_sel] : 1'b0;
 
   logic clk_pin_prev;
   wire  clk_rise =  clk_pin && !clk_pin_prev;
@@ -84,7 +87,7 @@ module mitm_trigger
   end
 
   // Match length mask
-  function automatic logic [31:0] make_len_mask(input logic [4:0] lm1);
+  function logic [31:0] make_len_mask(input logic [4:0] lm1);
     integer k;
     for (k = 0; k < 32; k = k + 1) begin
       make_len_mask[k] = (k <= {27'd0, lm1}) ? 1'b1 : 1'b0;

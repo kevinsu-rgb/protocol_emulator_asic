@@ -15,9 +15,9 @@
 
 `default_nettype none
 
-module rle_trace_engine
-  import proto_emu_pkg::*;
-(
+module rle_trace_engine #(
+    parameter int NUM_PROTO_PINS = 19
+) (
     input  logic                      clk,
     input  logic                      rst_n,
 
@@ -61,6 +61,8 @@ module rle_trace_engine
     output logic                      trace_wrapped_o,
     output logic                      trace_full_irq_o
 );
+
+`include "proto_emu_defs.svh"
 
   logic [31:0] ctrl_reg;
   logic [31:0] range_reg;

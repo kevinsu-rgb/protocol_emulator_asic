@@ -17,9 +17,9 @@
 
 `default_nettype none
 
-module io_crossbar
-  import proto_emu_pkg::*;
-(
+module io_crossbar #(
+    parameter int NUM_PROTO_PINS = 19
+) (
     input  logic        clk,
     input  logic        rst_n,
 
@@ -57,6 +57,8 @@ module io_crossbar
     output logic [3:0]  phy_diff_raw,
     output logic [3:0]  phy_ext_clk_raw
 );
+
+`include "proto_emu_defs.svh"
 
   // Per-output-pin source select: [4:0]=src, [5]=invert
   logic [5:0]  uio_sel [0:7];
@@ -120,6 +122,7 @@ module io_crossbar
     src_oe[31]     = 1'b0;
   end
 
+  localparam logic [4:0] NUM_PROTO_PINS_5B = 5'd19;
   genvar gi;
   generate
     for (gi = 0; gi < 8; gi = gi + 1) begin : g_uio
@@ -137,9 +140,9 @@ module io_crossbar
       wire [4:0] s_rx   = phy_rx_sel[gi][4:0];
       wire [4:0] s_diff = phy_rx_sel[gi][12:8];
       wire [4:0] s_clk  = phy_rx_sel[gi][20:16];
-      assign phy_rx_raw[gi]      = (s_rx   < NUM_PROTO_PINS[4:0]) ? proto_in[s_rx]   : 1'b0;
-      assign phy_diff_raw[gi]    = (s_diff < NUM_PROTO_PINS[4:0]) ? proto_in[s_diff] : 1'b0;
-      assign phy_ext_clk_raw[gi] = (s_clk  < NUM_PROTO_PINS[4:0]) ? proto_in[s_clk]  : 1'b0;
+      assign phy_rx_raw[gi]      = (s_rx   < NUM_PROTO_PINS_5B) ? proto_in[s_rx]   : 1'b0;
+      assign phy_diff_raw[gi]    = (s_diff < NUM_PROTO_PINS_5B) ? proto_in[s_diff] : 1'b0;
+      assign phy_ext_clk_raw[gi] = (s_clk  < NUM_PROTO_PINS_5B) ? proto_in[s_clk]  : 1'b0;
     end
   endgenerate
 

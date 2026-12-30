@@ -15,9 +15,7 @@
 
 `default_nettype none
 
-module phy_lane
-  import proto_emu_pkg::*;
-(
+module phy_lane (
     input  logic        clk,
     input  logic        rst_n,
 
@@ -68,6 +66,8 @@ module phy_lane
     output logic        arb_lost_irq_o
 );
 
+`include "proto_emu_defs.svh"
+
   // ---------------------------------------------------------------------------
   // Configuration Registers
   // ---------------------------------------------------------------------------
@@ -111,7 +111,7 @@ module phy_lane
   wire [7:0]  hiz_clks_cfg   = dpll_ph[31:24];
 
   // Width mask helper for 1..32-bit CRC
-  function automatic logic [31:0] width_mask(input logic [4:0] wm1);
+  function logic [31:0] width_mask(input logic [4:0] wm1);
     integer k;
     for (k = 0; k < 32; k = k + 1) begin
       width_mask[k] = (k <= {27'd0, wm1}) ? 1'b1 : 1'b0;
@@ -119,7 +119,7 @@ module phy_lane
   endfunction
 
   // Bit-reverse lower (wm1+1) bits
-  function automatic logic [31:0] ref_crc_bits(input logic [31:0] v, input logic [4:0] wm1);
+  function logic [31:0] ref_crc_bits(input logic [31:0] v, input logic [4:0] wm1);
     integer k;
     logic [31:0] res;
     res = 32'd0;
@@ -132,7 +132,7 @@ module phy_lane
   endfunction
 
   // Single-bit CRC update step (MSB-first or LSB-first reflected)
-  function automatic logic [31:0] crc_step(
+  function logic [31:0] crc_step(
       input logic [31:0] state_in,
       input logic        bit_in,
       input logic [31:0] poly,

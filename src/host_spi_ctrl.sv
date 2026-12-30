@@ -15,9 +15,7 @@
 
 `default_nettype none
 
-module host_spi_ctrl
-  import proto_emu_pkg::*;
-(
+module host_spi_ctrl (
     input  logic        clk,
     input  logic        rst_n,
 
@@ -61,6 +59,8 @@ module host_spi_ctrl
     output logic        soft_rst_pulse
 );
 
+`include "proto_emu_defs.svh"
+
   // 2-FF synchronizers for asynchronous SPI inputs
   logic [2:0] sclk_sync;
   logic [1:0] csn_sync;
@@ -83,16 +83,14 @@ module host_spi_ctrl
   wire cs_active = !csn_sync[1];
   wire mosi_bit  = mosi_sync[1];
 
-  typedef enum logic [2:0] {
-    ST_CMD,
-    ST_ADDR_HI,
-    ST_ADDR_LO,
-    ST_WR_DATA,
-    ST_RD_DUMMY,
-    ST_RD_DATA
-  } spi_state_t;
+  localparam logic [2:0] ST_CMD      = 3'd0;
+  localparam logic [2:0] ST_ADDR_HI  = 3'd1;
+  localparam logic [2:0] ST_ADDR_LO  = 3'd2;
+  localparam logic [2:0] ST_WR_DATA  = 3'd3;
+  localparam logic [2:0] ST_RD_DUMMY = 3'd4;
+  localparam logic [2:0] ST_RD_DATA  = 3'd5;
 
-  spi_state_t  state;
+  logic [2:0]  state;
   logic [7:0]  cmd_reg;
   logic [9:0]  addr_reg;
   logic [2:0]  bit_cnt;

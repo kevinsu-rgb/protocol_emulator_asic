@@ -14,9 +14,9 @@
 
 `default_nettype none
 
-module barrel_core
-  import proto_emu_pkg::*;
-(
+module barrel_core #(
+    parameter int NUM_PROTO_PINS = 19
+) (
     input  logic        clk,
     input  logic        rst_n,
 
@@ -98,13 +98,15 @@ module barrel_core
     output logic [15:0] thread_fifo_lvl_packed
 );
 
+`include "proto_emu_defs.svh"
+
   // ---------------------------------------------------------------------------
   // Round-robin slot counter (0 -> 1 -> 2 -> 3 -> 0)
   // ---------------------------------------------------------------------------
   logic [1:0] slot_cnt;
 
-  // Per-thread architectural state
-  logic [31:0] regfile     [0:3][1:7];
+  // Per-thread architectural state (1D arrays for Yosys 0.55 compatibility)
+  logic [31:0] regfile     [0:31]; // index = {tid[1:0], reg[2:0]}
   logic [9:0]  pc          [0:3];
   logic        flag_z      [0:3];
   logic        flag_c      [0:3];
@@ -114,8 +116,8 @@ module barrel_core
   logic [1:0]  wait_kind   [0:3]; // 0=PIN, 1=TS, 2=FIFO, 3=PHY
   logic [31:0] wait_cfg    [0:3];
   logic [1:0]  wait_lane   [0:3];
-  logic [7:0]  evt_sticky  [0:3][0:3]; // Per-thread, per-lane sticky PHY/MitM events
-  logic [9:0]  call_stack  [0:3][0:CALL_DEPTH-1];
+  logic [7:0]  evt_sticky  [0:15]; // index = {tid[1:0], lane[1:0]}
+  logic [9:0]  call_stack  [0:7];  // index = {tid[1:0], sp[0]}
   logic [1:0]  call_sp     [0:3];
   logic [3:0]  pin_out_q;
   logic [3:0]  pin_oe_q;
@@ -137,12 +139,12 @@ module barrel_core
   logic [NUM_PROTO_PINS-1:0] pin_fall_sticky [0:3];
 
   // Per-thread TX FIFO (Host -> Thread) and RX FIFO (Thread -> Host)
-  logic [31:0] tx_mem   [0:3][0:FIFO_DEPTH-1];
+  logic [31:0] tx_mem   [0:7]; // index = {tid[1:0], ptr[0]}
   logic [1:0]  tx_wptr  [0:3];
   logic [1:0]  tx_rptr  [0:3];
   logic [1:0]  tx_count [0:3];
 
-  logic [31:0] rx_mem   [0:3][0:FIFO_DEPTH-1];
+  logic [31:0] rx_mem   [0:7]; // index = {tid[1:0], ptr[0]}
   logic [1:0]  rx_wptr  [0:3];
   logic [1:0]  rx_rptr  [0:3];
   logic [1:0]  rx_count [0:3];
@@ -157,9 +159,13 @@ module barrel_core
   wire [31:0] phy_sts        [0:3];
   wire [7:0]  phy_evt_pulses [0:3];
 
+  localparam logic [1:0] FIFO_DEPTH_2B     = 2'd2;
+  localparam logic [4:0] NUM_PROTO_PINS_5B = 5'd19;
+
   genvar gt;
   generate
     for (gt = 0; gt < 4; gt = gt + 1) begin : g_sts
+      localparam logic [1:0] GT_ID = gt;
       assign init_pc_val[gt]                        = init_pc_packed[gt*10 +: 10];
       assign phy_rx_rdata[gt]                       = phy_rx_packed[gt*32 +: 32];
       assign phy_sts[gt]                            = phy_sts_packed[gt*32 +: 32];
@@ -170,23 +176,20 @@ module barrel_core
       assign thread_cur_pc_packed[gt*10 +: 10]      = pc[gt];
       assign thread_flags_packed[gt*3 +: 3]         = {flag_n[gt], flag_c[gt], flag_z[gt]};
       assign thread_irq_code_packed[gt*8 +: 8]      = irq_code_q[gt];
-      assign thread_tx_full[gt]                     = (tx_count[gt] == FIFO_DEPTH[1:0]);
+      assign thread_tx_full[gt]                     = (tx_count[gt] == FIFO_DEPTH_2B);
       assign thread_tx_empty[gt]                    = (tx_count[gt] == 2'd0);
-      assign thread_rx_full[gt]                     = (rx_count[gt] == FIFO_DEPTH[1:0]);
+      assign thread_rx_full[gt]                     = (rx_count[gt] == FIFO_DEPTH_2B);
       assign thread_rx_empty[gt]                    = (rx_count[gt] == 2'd0);
-      assign thread_evt_pend_packed[gt*8 +: 8]      = evt_sticky[gt][wait_lane[gt]];
+      assign thread_evt_pend_packed[gt*8 +: 8]      = evt_sticky[{GT_ID, wait_lane[gt]}];
       assign thread_fifo_lvl_packed[gt*4 +: 4]      = {rx_count[gt], tx_count[gt]};
     end
   endgenerate
 
-  // Host FIFO read (head of selected thread's RX FIFO; explicit always_comb for Icarus 12)
+  // Host FIFO read (head of selected thread's RX FIFO)
   always_comb begin
     host_fifo_rdata = 32'h0;
     if (rx_count[host_fifo_tid] != 2'd0) begin
-      case (rx_rptr[host_fifo_tid][0])
-        1'b0: host_fifo_rdata = rx_mem[host_fifo_tid][0];
-        1'b1: host_fifo_rdata = rx_mem[host_fifo_tid][1];
-      endcase
+      host_fifo_rdata = rx_mem[{host_fifo_tid, rx_rptr[host_fifo_tid][0]}];
     end
   end
 
@@ -297,13 +300,13 @@ module barrel_core
   end
 
   // Helper: read register file (R0 = 0)
-  function automatic logic [31:0] rf_read(input logic [1:0] tid, input logic [2:0] idx);
+  function logic [31:0] rf_read(input logic [1:0] tid, input logic [2:0] idx);
     if (idx == 3'd0) rf_read = 32'h0;
-    else             rf_read = regfile[tid][idx];
+    else             rf_read = regfile[{tid, idx}];
   endfunction
 
   // Helper: bit-reverse 32-bit word
-  function automatic logic [31:0] bitrev32(input logic [31:0] v);
+  function logic [31:0] bitrev32(input logic [31:0] v);
     integer k;
     for (k = 0; k < 32; k = k + 1) begin
       bitrev32[k] = v[31 - k];
@@ -311,7 +314,7 @@ module barrel_core
   endfunction
 
   // Helper: popcount 32-bit word
-  function automatic logic [31:0] popcnt32(input logic [31:0] v);
+  function logic [31:0] popcnt32(input logic [31:0] v);
     integer k;
     logic [5:0] acc;
     acc = 6'd0;
@@ -322,7 +325,7 @@ module barrel_core
   endfunction
 
   // Helper: ALU computation
-  function automatic logic [32:0] alu_exec(
+  function logic [32:0] alu_exec(
       input logic [3:0]  op,
       input logic [31:0] a,
       input logic [31:0] b
@@ -354,7 +357,7 @@ module barrel_core
   endfunction
 
   // Helper: check if thread waiting condition is satisfied
-  function automatic logic wait_satisfied(
+  function logic wait_satisfied(
       input logic [1:0]  tid,
       input logic [1:0]  wkind,
       input logic [31:0] wcfg,
@@ -372,7 +375,7 @@ module barrel_core
         psel   = wcfg[4:0];
         pmode  = wcfg[6:5];
         plevel = wcfg[7];
-        if (psel < NUM_PROTO_PINS[4:0]) begin
+        if (psel < NUM_PROTO_PINS_5B) begin
           case (pmode)
             EDGE_LEVEL: wait_satisfied = (proto_in[psel] == plevel);
             EDGE_RISE:  wait_satisfied = pin_rise_sticky[tid][psel];
@@ -390,16 +393,16 @@ module barrel_core
         if (wcfg[0] == 1'b0) begin
           fifo_cond = (tx_count[tid] != 2'd0); // data ready for thread to pop
         end else begin
-          fifo_cond = (rx_count[tid] != FIFO_DEPTH[1:0]); // space available for thread to push
+          fifo_cond = (rx_count[tid] != FIFO_DEPTH_2B); // space available for thread to push
         end
         wait_satisfied = wcfg[1] ? !fifo_cond : fifo_cond;
       end
       2'd3: begin // WAIT_PHY_EVENT: wcfg[7:0] = event mask, wcfg[8] = OR(0)/AND(1)
         ev_mask = wcfg[7:0];
         if (wcfg[8]) begin
-          wait_satisfied = ((evt_sticky[tid][wlane] & ev_mask) == ev_mask) && (ev_mask != 8'h00);
+          wait_satisfied = ((evt_sticky[{tid, wlane}] & ev_mask) == ev_mask) && (ev_mask != 8'h00);
         end else begin
-          wait_satisfied = ((evt_sticky[tid][wlane] & ev_mask) != 8'h00);
+          wait_satisfied = ((evt_sticky[{tid, wlane}] & ev_mask) != 8'h00);
         end
         // Note: also allow live CRC_ZERO status bit check
         if (ev_mask[EVT_CRC_ZERO] && phy_sts[wlane][5]) begin
@@ -570,7 +573,7 @@ module barrel_core
         wait_cfg[i]        <= 32'd0;
         wait_lane[i]       <= 2'd0;
         for (j = 0; j < 4; j = j + 1) begin
-          evt_sticky[i][j] <= 8'd0;
+          evt_sticky[{i[1:0], j[1:0]}] <= 8'd0;
         end
         call_sp[i]         <= 2'd0;
         irq_code_q[i]      <= 8'd0;
@@ -588,15 +591,15 @@ module barrel_core
         rx_wptr[i]         <= 2'd0;
         rx_rptr[i]         <= 2'd0;
         rx_count[i]        <= 2'd0;
-        for (j = 1; j <= 7; j = j + 1) begin
-          regfile[i][j] <= 32'd0;
+        for (j = 0; j < 8; j = j + 1) begin
+          regfile[{i[1:0], j[2:0]}] <= 32'd0;
         end
         for (j = 0; j < CALL_DEPTH; j = j + 1) begin
-          call_stack[i][j] <= 10'd0;
+          call_stack[{i[1:0], j[0]}] <= 10'd0;
         end
         for (j = 0; j < FIFO_DEPTH; j = j + 1) begin
-          tx_mem[i][j] <= 32'd0;
-          rx_mem[i][j] <= 32'd0;
+          tx_mem[{i[1:0], j[0]}] <= 32'd0;
+          rx_mem[{i[1:0], j[0]}] <= 32'd0;
         end
       end
     end else begin
@@ -614,7 +617,7 @@ module barrel_core
         pin_rise_sticky[i] <= pin_rise_sticky[i] | pin_rise;
         pin_fall_sticky[i] <= pin_fall_sticky[i] | pin_fall;
         for (j = 0; j < 4; j = j + 1) begin
-          evt_sticky[i][j] <= evt_sticky[i][j] | phy_evt_pulses[j] | {mitm_trig_pulse, 7'b0};
+          evt_sticky[{i[1:0], j[1:0]}] <= evt_sticky[{i[1:0], j[1:0]}] | phy_evt_pulses[j] | {mitm_trig_pulse, 7'b0};
         end
       end
 
@@ -643,7 +646,7 @@ module barrel_core
           lsu_wait_rd[i]     <= 1'b0;
           call_sp[i]         <= 2'd0;
           for (j = 0; j < 4; j = j + 1) begin
-            evt_sticky[i][j] <= 8'd0;
+            evt_sticky[{i[1:0], j[1:0]}] <= 8'd0;
           end
           pin_rise_sticky[i] <= '0;
           pin_fall_sticky[i] <= '0;
@@ -671,8 +674,8 @@ module barrel_core
             pin_fall_sticky[slot_cnt][wait_cfg[slot_cnt][4:0]] <= 1'b0;
           end else if (wait_kind[slot_cnt] == 2'd3) begin
             // Clear consumed PHY/MitM sticky bits on the waited lane
-            evt_sticky[slot_cnt][wait_lane[slot_cnt]] <=
-                evt_sticky[slot_cnt][wait_lane[slot_cnt]] & ~wait_cfg[slot_cnt][7:0];
+            evt_sticky[{slot_cnt, wait_lane[slot_cnt]}] <=
+                evt_sticky[{slot_cnt, wait_lane[slot_cnt]}] & ~wait_cfg[slot_cnt][7:0];
           end
         end
       end
@@ -777,7 +780,7 @@ module barrel_core
                 SYS_PIN_GET: begin
                   ew_rd_we  <= (ex_rd != 3'd0);
                   ew_rd_idx <= ex_rd;
-                  ew_rd_val <= (ex_pin < NUM_PROTO_PINS[4:0]) ? {31'd0, proto_in[ex_pin]} : 32'd0;
+                  ew_rd_val <= (ex_pin < NUM_PROTO_PINS_5B) ? {31'd0, proto_in[ex_pin]} : 32'd0;
                 end
                 SYS_TS_RD: begin
                   ew_rd_we  <= (ex_rd != 3'd0);
@@ -866,8 +869,8 @@ module barrel_core
                 BR_NC:     br_taken = !de_flag_c;
                 BR_N:      br_taken = de_flag_n;
                 BR_NN:     br_taken = !de_flag_n;
-                BR_PIN_HI: br_taken = (de_instr[14:10] < NUM_PROTO_PINS[4:0]) ? proto_in[de_instr[14:10]] : 1'b0;
-                BR_PIN_LO: br_taken = (de_instr[14:10] < NUM_PROTO_PINS[4:0]) ? !proto_in[de_instr[14:10]] : 1'b1;
+                BR_PIN_HI: br_taken = (de_instr[14:10] < NUM_PROTO_PINS_5B) ? proto_in[de_instr[14:10]] : 1'b0;
+                BR_PIN_LO: br_taken = (de_instr[14:10] < NUM_PROTO_PINS_5B) ? !proto_in[de_instr[14:10]] : 1'b1;
                 BR_CALL: begin
                   br_taken       = 1'b1;
                   ew_call_push   <= 1'b1;
@@ -876,7 +879,7 @@ module barrel_core
                 BR_RET: begin
                   br_taken    = 1'b1;
                   ew_call_pop <= 1'b1;
-                  ew_next_pc  <= call_stack[de_tid][~call_sp[de_tid][0]];
+                  ew_next_pc  <= call_stack[{de_tid, ~call_sp[de_tid][0]}];
                 end
                 default: br_taken = 1'b0;
               endcase
@@ -951,7 +954,7 @@ module barrel_core
                 ew_rd_val <= phy_rx_rdata[ex_sub[2:1]];
               end else begin
                 ew_rd_val      <= (tx_count[de_tid] != 2'd0)
-                                  ? tx_mem[de_tid][tx_rptr[de_tid][0:0]] : 32'd0;
+                                  ? tx_mem[{de_tid, tx_rptr[de_tid][0]}] : 32'd0;
                 ew_pop_tx_fifo <= 1'b1;
               end
             end
@@ -972,7 +975,7 @@ module barrel_core
       // -----------------------------------------------------------------------
       if (ew_valid) begin
         if (ew_rd_we && ew_rd_idx != 3'd0) begin
-          regfile[ew_tid][ew_rd_idx] <= ew_rd_val;
+          regfile[{ew_tid, ew_rd_idx}] <= ew_rd_val;
         end
         if (ew_flags_we) begin
           flag_z[ew_tid] <= ew_flag_z;
@@ -992,7 +995,7 @@ module barrel_core
           wait_lane[ew_tid] <= ew_wait_lane;
         end
         if (ew_call_push) begin
-          call_stack[ew_tid][call_sp[ew_tid][0:0]] <= ew_call_ret_pc;
+          call_stack[{ew_tid, call_sp[ew_tid][0]}] <= ew_call_ret_pc;
           call_sp[ew_tid] <= call_sp[ew_tid] + 2'd1;
         end else if (ew_call_pop) begin
           call_sp[ew_tid] <= call_sp[ew_tid] - 2'd1;
@@ -1014,7 +1017,7 @@ module barrel_core
         end
         if (ew_evt_clr) begin
           for (j = 0; j < 4; j = j + 1) begin
-            evt_sticky[ew_tid][j] <= evt_sticky[ew_tid][j] & ~ew_evt_clr_mask;
+            evt_sticky[{ew_tid, j[1:0]}] <= evt_sticky[{ew_tid, j[1:0]}] & ~ew_evt_clr_mask;
           end
         end
       end
@@ -1024,10 +1027,10 @@ module barrel_core
       // -----------------------------------------------------------------------
       for (i = 0; i < 4; i = i + 1) begin
         // TX FIFO (Host pushes, Thread pops)
-        tx_push = host_fifo_push_en && (host_fifo_tid == i[1:0]) && (tx_count[i] < FIFO_DEPTH[1:0]);
+        tx_push = host_fifo_push_en && (host_fifo_tid == i[1:0]) && (tx_count[i] < FIFO_DEPTH_2B);
         tx_pop  = ew_valid && ew_pop_tx_fifo && (ew_tid == i[1:0]) && (tx_count[i] > 2'd0);
         if (tx_push) begin
-          tx_mem[i][tx_wptr[i][0:0]] <= host_fifo_wdata;
+          tx_mem[{i[1:0], tx_wptr[i][0]}] <= host_fifo_wdata;
           tx_wptr[i] <= tx_wptr[i] + 2'd1;
         end
         if (tx_pop) begin
@@ -1040,10 +1043,10 @@ module barrel_core
         endcase
 
         // RX FIFO (Thread pushes, Host pops)
-        rx_push = ew_valid && ew_push_rx_fifo && (ew_tid == i[1:0]) && (rx_count[i] < FIFO_DEPTH[1:0]);
+        rx_push = ew_valid && ew_push_rx_fifo && (ew_tid == i[1:0]) && (rx_count[i] < FIFO_DEPTH_2B);
         rx_pop  = host_fifo_pop_en && (host_fifo_tid == i[1:0]) && (rx_count[i] > 2'd0);
         if (rx_push) begin
-          rx_mem[i][rx_wptr[i][0:0]] <= ew_push_rx_data;
+          rx_mem[{i[1:0], rx_wptr[i][0]}] <= ew_push_rx_data;
           rx_wptr[i] <= rx_wptr[i] + 2'd1;
         end
         if (rx_pop) begin
