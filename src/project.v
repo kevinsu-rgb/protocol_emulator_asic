@@ -7,7 +7,7 @@
 
 `default_nettype none
 
-module tt_um_example (
+module tt_prot_emu (
     input  wire [7:0] ui_in,    // Dedicated inputs  ([2:0]=Host SPI, [7:3]=Proto IN)
     output wire [7:0] uo_out,   // Dedicated outputs ([1:0]=Host MISO/IRQ, [7:2]=Proto OUT)
     input  wire [7:0] uio_in,   // IOs: Input path   (Proto BIDIR)
