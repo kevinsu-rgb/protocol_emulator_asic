@@ -84,7 +84,7 @@ module io_crossbar #(
       if (hit_uio) begin
         uio_sel[cfg_addr[2:0]] <= cfg_wdata[5:0];
       end else if (hit_uo) begin
-        uo_sel[cfg_addr - REG_XBAR_UO_BASE] <= cfg_wdata[5:0];
+        uo_sel[cfg_addr[2:0]] <= cfg_wdata[5:0];
       end else if (hit_phy_rx) begin
         phy_rx_sel[cfg_addr[1:0]] <= cfg_wdata[20:0];
       end
@@ -94,7 +94,7 @@ module io_crossbar #(
   always_comb begin
     cfg_rdata = 32'h0;
     if (hit_uio)         cfg_rdata = {26'd0, uio_sel[cfg_addr[2:0]]};
-    else if (hit_uo)     cfg_rdata = {26'd0, uo_sel[cfg_addr - REG_XBAR_UO_BASE]};
+    else if (hit_uo)     cfg_rdata = {26'd0, uo_sel[cfg_addr[2:0]]};
     else if (hit_phy_rx) cfg_rdata = {11'd0, phy_rx_sel[cfg_addr[1:0]]};
   end
 
