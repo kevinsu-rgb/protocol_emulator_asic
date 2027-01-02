@@ -143,13 +143,13 @@ async def test_bit_mask_write(dut):
 
     # Single-bit set and clear
     await sram_write(dut, addr, 0xFFFF, bm=1 << 15)
-    assert await sram_read(dut, addr) == 0x3EAF
+    assert await sram_read(dut, addr) == 0xBEAF
     await sram_write(dut, addr, 0x0000, bm=1 << 0)
-    assert await sram_read(dut, addr) == 0x3EAE
+    assert await sram_read(dut, addr) == 0xBEAE
 
     # Zero mask must leave memory untouched
     await sram_write(dut, addr, 0xAAAA, bm=0x0000)
-    assert await sram_read(dut, addr) == 0x3EAE
+    assert await sram_read(dut, addr) == 0xBEAE
 
 
 @cocotb.test()
@@ -160,7 +160,7 @@ async def test_enable_and_read_enable_gating(dut):
     await sram_write(dut, 0x010, 0xAAAA)
     await sram_write(dut, 0x011, 0x2222)
 
-    assert await sram_read(dut, 0x010) == 0x0xAAAA
+    assert await sram_read(dut, 0x010) == 0xAAAA
 
     # en=0 with we=1 and re=1 must neither write memory nor update dout
     assert await sram_write_read_no_en(dut, 0x010, 0xDEAD, bm=FULL_MASK) == 0xAAAA

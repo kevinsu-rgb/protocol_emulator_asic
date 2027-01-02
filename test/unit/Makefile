@@ -9,7 +9,7 @@
 SIM ?= icarus
 FST ?= -fst
 TOPLEVEL_LANG ?= verilog
-SRC_DIR = $(abspath $(PWD)/../../src)
+SRC_DIR = $(abspath $(CURDIR)/../../src)
 
 BLOCK ?= sram_1024x32
 SIM_BUILD = sim_build/$(BLOCK)
@@ -35,7 +35,7 @@ VERILOG_SOURCES += $(addprefix $(SRC_DIR)/,$(BLOCK_SOURCES_$(BLOCK)))
 # Use tb_<block>.v wrapper if present (enables FST dumps); otherwise simulate module directly
 TB_WRAPPER := $(wildcard tb_$(BLOCK).v)
 ifneq ($(TB_WRAPPER),)
-VERILOG_SOURCES += $(PWD)/$(TB_WRAPPER)
+VERILOG_SOURCES += $(CURDIR)/$(TB_WRAPPER)
 TOPLEVEL = tb_$(BLOCK)
 else
 TOPLEVEL = $(BLOCK)

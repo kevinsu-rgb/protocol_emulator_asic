@@ -130,12 +130,12 @@ async def test_bit_mask_write(dut):
     await setup_dut(dut)
 
     addr = 0x042
-    await sram_write(dut, addr, 0x3344, bm=FULL_MASK)
-    assert await sram_read(dut, addr) == 0x3344
+    await sram_write(dut, addr, 0x1122_3344, bm=FULL_MASK)
+    assert await sram_read(dut, addr) == 0x1122_3344
 
     # Byte 2 update
-    await sram_write(dut, addr, 0xFFAA, bm=0x00FF)
-    assert await sram_read(dut, addr) == 0x13344
+    await sram_write(dut, addr, 0xFFAA_FFFF, bm=0x00FF_0000)
+    assert await sram_read(dut, addr) == 0x11AA_3344
 
     # Alternating nibbles
     await sram_write(dut, addr, 0xDEAD_BEEF, bm=0x0F0F_0F0F)
