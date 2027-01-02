@@ -23,6 +23,25 @@ jobs:
         shell: bash
         run: pip install -r test/requirements.txt
 
+      - name: Run sub-block unit tests
+        run: |
+          cd test/unit
+          shopt -s nullglob
+          status=0
+          for f in test_*.py; do
+            blk="${f#test_}"
+            blk="${blk%.py}"
+            echo "=== Running unit test: ${blk} ==="
+            rm -f "results_${blk}.xml"
+            make clean BLOCK="$blk"
+            if ! make BLOCK="$blk" COCOTB_RESULTS_FILE="results_${blk}.xml"; then
+              status=1
+            elif ! python -m cocotb_tools.check_results "results_${blk}.xml"; then
+              status=1
+            fi
+          done
+          exit "$status"
+
       - name: Run tests
         run: |
           cd test
@@ -34,7 +53,9 @@ jobs:
       - name: Test Summary
         uses: test-summary/action@v2.6
         with:
-          paths: "test/results.xml"
+          paths: |
+            test/results.xml
+            test/unit/results_*.xml
         if: always()
 
       - name: upload waveform and test results
@@ -46,3 +67,5 @@ jobs:
             test/tb.fst
             test/results.xml
             test/output/*
+            test/unit/*.fst
+            test/unit/results_*.xml
